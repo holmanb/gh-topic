@@ -11,6 +11,7 @@ Topics may be created and accessed by running `gh topic <verb>` from a parent re
 
 - `gh topic new <name>` — create a topic and change into it: a branch named after the topic, starting at the parent's `HEAD`.
 - `gh topic goto <branch-or-pr>` — change directory, creating the topic if needed.
+- `gh topic rm <branch-or-pr>` — remove a topic.
 - `gh topic gc` — remove topics whose PRs are merged or closed.
 - `gh topic ls` — list this repo's topics: PR number, directory, and branch.
 
@@ -26,10 +27,12 @@ gh pr create                # plain gh, from this point on `topic goto` works
 gh topic goto my-topic      # changes directory, create topic my-topic if necessary
 gh topic goto 234           # alternatively indexed by PR
 gh topic goto --open 234    # same, plus open-or-focus the IDE window
+gh topic rm my-topic        # remove one topic (refuses unmerged changes)
+gh topic rm my-topic --force # remove it even with unmerged changes
 gh topic gc --dry-run       # list what would be removed, non-destructively
 gh topic gc                 # remove topics whose PRs have been merged or closed
 gh topic gc --force         # remove even topics with unmerged changes
-gh topic ls                 # list topics: PR number, directory, branch
+gh topic ls                 # list topics: PR number, branch, directory
 ```
 
 ## Install
@@ -86,7 +89,8 @@ A worktree-based workflow is replaced as follows:
 | --- | --- |
 | `git worktree add <dir> -b <branch>`, then `cd <dir>` | `gh topic new <branch>` |
 | `cd <dir>` to resume, `gh pr checkout <pr>` to review | `gh topic goto <branch-or-pr>` |
-| `git worktree remove <dir>`, then `git branch -d <branch>` | `gh topic gc` |
+| `git worktree remove <dir>`, then `git branch -d <branch>` | `gh topic rm <branch-or-pr>` |
+| removing several finished worktrees | `gh topic gc` |
 | `git worktree list` | `gh topic ls` |
 
 The directory is derived from the repo and branch, so there is no location
@@ -107,7 +111,10 @@ configurable via `GH_TOPIC_EDITOR`.
 
 Each topic is an independent clone with its own remotes, so fetching inside
 a topic updates only that topic.
-
+`rm` removes the topic's directory, and with it the branch — a topic is an
+independent clone, so the branch lives nowhere else. A topic with unmerged
+changes is refused without `--force`, and a directory that is not a clone is
+refused outright, so user data is never deleted.
 Branch names may contain `/`, which cannot appear in a directory name; `/` is
 percent-encoded (`feat/x` → `<repo>-feat%2Fx`), so one branch is always one
 directory.

@@ -274,6 +274,162 @@ else
 fi
 chmod 755 "$RO"
 
+# --- rm ---
+# removing one topic by branch: the dir goes, its neighbors stay
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto fresh > /dev/null
+topic goto my-topic > /dev/null
+expect_out "rm: removes the topic by branch" "removed" rm fresh
+if [ ! -e "$T_ROOT/gh-topic/tako-fresh" ] && [ -d "$T_ROOT/gh-topic/tako-my-topic" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: rm: only the named topic is gone"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: rm: wrong set of dirs removed"
+fi
+
+# by PR number: the same topic, addressed the other way
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto fresh > /dev/null
+expect_out "rm: removes the topic by PR number" "removed" rm 236
+[ ! -e "$T_ROOT/gh-topic/tako-fresh" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: PR-numbered topic gone"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: PR-numbered topic still there"
+    }
+
+# a new topic has no PR; rm must not require one
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic new crashed-topic > /dev/null
+expect_ok "rm: removes a PR-less topic" rm crashed-topic
+[ ! -e "$T_ROOT/gh-topic/tako-crashed-topic" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: PR-less topic gone"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: PR-less topic still there"
+    }
+
+# a fork PR by number: the percent-encoded dir is derived from the
+# branch, so the encoding path is exercised end to end
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto 237 > /dev/null
+expect_ok "rm: removes a fork-PR topic by number" rm 237
+[ ! -e "$T_ROOT/gh-topic/tako-holmanb%2Fsyschanger-digest-glob" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: fork topic gone"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: fork topic still there"
+    }
+
+# a fork branch by name: same dir, addressed without gh at all
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto 241 > /dev/null
+expect_ok "rm: removes a fork-branch topic by name" rm holmanb/merged-fork
+[ ! -e "$T_ROOT/gh-topic/tako-holmanb%2Fmerged-fork" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: slashed branch topic gone"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: slashed branch topic still there"
+    }
+
+# unknown names die before touching anything
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+expect_fail "rm: unknown topic dies" "no topic for" rm no-such
+expect_fail "rm: unknown PR dies" "no PR 999" rm 999
+expect_fail "rm: invalid branch name dies" "is not a valid branch name" rm "a..b"
+
+# arg count: one topic per invocation
+expect_fail "rm: no argument dies with usage" "usage:" rm
+expect_fail "rm: two arguments die with usage" "usage:" rm fresh my-topic
+
+# unmerged changes: the guard gc uses, applied to the named topic
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto fresh > /dev/null
+git -C "$T_ROOT/gh-topic/tako-fresh" -c user.email=t@t -c user.name=t \
+    commit -qm wip --allow-empty
+expect_fail "rm: unmerged changes are refused" "unmerged changes" rm fresh
+[ -d "$T_ROOT/gh-topic/tako-fresh" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: refused topic survives"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: refused topic was removed anyway"
+    }
+
+# --force overrides, in either position
+expect_ok "rm: --force removes despite unmerged changes" rm fresh --force
+[ ! -e "$T_ROOT/gh-topic/tako-fresh" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: --force removed the topic"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: --force left the topic"
+    }
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto fresh > /dev/null
+git -C "$T_ROOT/gh-topic/tako-fresh" -c user.email=t@t -c user.name=t \
+    commit -qm wip --allow-empty
+expect_ok "rm: --force before the name works" rm --force fresh
+[ ! -e "$T_ROOT/gh-topic/tako-fresh" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: flag order does not matter"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: --force before the name left the topic"
+    }
+
+# a hand-made dir is not a topic: rm must refuse, not delete user data
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT/gh-topic/tako-fresh"
+echo precious > "$T_ROOT/gh-topic/tako-fresh/user-data"
+expect_fail "rm: hand-made dir is refused" "is not a topic" rm fresh
+[ -f "$T_ROOT/gh-topic/tako-fresh/user-data" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: hand-made dir survives"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: hand-made dir was deleted"
+    }
+
+# an interrupted goto leaves a clone on its initial branch; rm is
+# the recovery goto's error points at, so it must succeed
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+git clone -q "$T_PARENT" "$T_ROOT/gh-topic/tako-fresh"
+expect_ok "rm: interrupted-goto clone is removable" rm fresh
+[ ! -e "$T_ROOT/gh-topic/tako-fresh" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: interrupted clone gone"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: interrupted clone still there"
+    }
+
+# the parent is never touched: rm removes a clone, not a worktree
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto fresh > /dev/null
+topic rm fresh > /dev/null
+if [ "$(git -C "$T_PARENT" rev-parse --abbrev-ref HEAD)" = main ] &&
+    ! git -C "$T_PARENT" show-ref --verify --quiet refs/heads/fresh; then
+    PASS=$((PASS + 1))
+    echo "ok: rm: parent untouched"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: rm: parent was modified"
+fi
+
 # --- ls ---
 # empty root: no topics, no output, success
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
@@ -287,65 +443,62 @@ else
 fi
 
 # a new topic (no PR, no push) is listed with a dash for the PR —
-# the crash-recovery scenario this command exists for
+# the crash-recovery scenario this command exists for. Padding is
+# deterministic, so the exact line is asserted
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
 topic new crashed-topic > /dev/null
 topic ls
-case "$TOPIC_OUT" in
-    *"-"$'\t'*"$T_ROOT/gh-topic/tako-crashed-topic"$'\t'*)
-        PASS=$((PASS + 1))
-        echo "ok: ls: new topic shows dash PR, dir, branch"
-        ;;
-    *)
-        FAIL=$((FAIL + 1))
-        echo "FAIL: ls: new topic line wrong: out=$TOPIC_OUT"
-        ;;
-esac
+want="-  crashed-topic  $T_ROOT/gh-topic/tako-crashed-topic"
+if [ "$TOPIC_OUT" = "$want" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: ls: new topic shows dash PR, branch, dir"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: ls: new topic line wrong: out=$TOPIC_OUT"
+fi
 
 # a base-repo PR topic shows the PR number
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
 topic goto fresh > /dev/null
 topic ls
-case "$TOPIC_OUT" in
-    *"236"$'\t'*"$T_ROOT/gh-topic/tako-fresh"$'\t'*)
-        PASS=$((PASS + 1))
-        echo "ok: ls: base-PR topic shows PR number"
-        ;;
-    *)
-        FAIL=$((FAIL + 1))
-        echo "FAIL: ls: base-PR topic line wrong: out=$TOPIC_OUT"
-        ;;
-esac
+want="236  fresh  $T_ROOT/gh-topic/tako-fresh"
+if [ "$TOPIC_OUT" = "$want" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: ls: base-PR topic shows PR number"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: ls: base-PR topic line wrong: out=$TOPIC_OUT"
+fi
 
 # a fork-PR topic is found by gh pr list (headRefName matches the
 # bare branch), so the PR number is shown — not a dash
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
 topic goto 237 > /dev/null
 topic ls
-case "$TOPIC_OUT" in
-    *"237"$'\t'*"$T_ROOT/gh-topic/tako-holmanb%2Fsyschanger-digest-glob"$'\t'*)
-        PASS=$((PASS + 1))
-        echo "ok: ls: fork-PR topic shows PR number"
-        ;;
-    *)
-        FAIL=$((FAIL + 1))
-        echo "FAIL: ls: fork-PR topic line wrong: out=$TOPIC_OUT"
-        ;;
-esac
+want="237  holmanb/syschanger-digest-glob  $T_ROOT/gh-topic/tako-holmanb%2Fsyschanger-digest-glob"
+if [ "$TOPIC_OUT" = "$want" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: ls: fork-PR topic shows PR number"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: ls: fork-PR topic line wrong: out=$TOPIC_OUT"
+fi
 
-# multiple topics: one line each, all present
+# multiple topics: one line each, columns padded to the widest cell
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
 topic new no-pr > /dev/null
 topic goto fresh > /dev/null
 topic goto my-topic > /dev/null
 topic ls
-lines=$(printf '%s\n' "$TOPIC_OUT" | wc -l)
-if [ "$lines" -eq 3 ]; then
+want="236  fresh     $T_ROOT/gh-topic/tako-fresh
+234  my-topic  $T_ROOT/gh-topic/tako-my-topic
+-    no-pr     $T_ROOT/gh-topic/tako-no-pr"
+if [ "$TOPIC_OUT" = "$want" ]; then
     PASS=$((PASS + 1))
-    echo "ok: ls: one line per topic"
+    echo "ok: ls: one line per topic, columns aligned"
 else
     FAIL=$((FAIL + 1))
-    echo "FAIL: ls: expected 3 lines, got $lines: out=$TOPIC_OUT"
+    echo "FAIL: ls: aligned lines wrong: out=$TOPIC_OUT; want=$want"
 fi
 
 # --- fish wrapper, extracted from README (source of truth) ---

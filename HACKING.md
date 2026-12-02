@@ -2,6 +2,14 @@
 
 `gh-topic` is a single bash script; there is nothing to build.
 
+## Knowledge base
+
+This repository follows the [canonical/knowledge-base](https://github.com/canonical/knowledge-base)
+convention: `AGENTS.md` indexes the `.kb/*.md` files, which agents read and
+write to keep distilled project knowledge. The rules live in
+`.kb/agents.md`; do not edit that file unless explicitly updating the
+convention version.
+
 ## Checks
 
 ```bash

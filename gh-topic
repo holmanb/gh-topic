@@ -14,6 +14,7 @@ die() {
 usage() {
     echo "usage: gh topic new <name> [--open]" >&2
     echo "       gh topic goto <branch-or-pr> [--open]" >&2
+    echo "       gh topic rm <branch-or-pr> [--force]" >&2
     echo "       gh topic gc [--dry-run] [--force]" >&2
     echo "       gh topic ls" >&2
     exit 2
@@ -82,6 +83,31 @@ cmd_goto() {
     echo "$dir"
 }
 
+# arg → topic removed: the directory, and with it the branch (a topic
+# is an independent clone, so the branch lives nowhere else)
+cmd_rm() {
+    local arg branch dir opt force='' args=()
+    # flags may come in any order
+    for opt in "$@"; do
+        case $opt in
+            --force) force=1 ;;
+            *) args+=("$opt") ;;
+        esac
+    done
+    [ ${#args[@]} -eq 1 ] || usage
+    arg=${args[0]}
+    branch=$(branch_for_pr "$arg")
+    require_branch "$branch"
+    dir=$(topic_dir "$branch")
+    [ -d "$dir" ] || die "no topic for $arg"
+    require_clone "$dir"
+    if [ -n "$(unmerged_changes "$dir")" ] && [ -z "$force" ]; then
+        die "$dir has unmerged changes (--force to remove)"
+    fi
+    rm -rf "$dir"
+    echo "removed $dir"
+}
+
 # branch → PR number and state, from a single gh pr list call.
 # A temp file avoids bash 4 associative arrays; awk looks up by branch.
 # Dies if the API call fails, so ls and gc never silently show stale data.
@@ -142,9 +168,31 @@ cmd_ls() {
         branch=${dir#"$root/$repo"-}
         branch=$(dirname_to_branch "$branch")
         pr=$(awk -F'\t' -v b="$branch" '$2==b {print $1; found=1; exit} END {exit !found}' "$prs") || pr='-'
-        printf '%s\t%s\t%s\n' "$pr" "$dir" "$branch"
-    done
+        printf '%s\t%s\t%s\n' "$pr" "$branch" "$dir"
+    done | pad_columns
     rm -f "$prs"
+}
+
+# tab-separated rows on stdin → space-padded columns. A tab advances
+# to the next multiple of 8, so columns line up only when a field
+# happens to end on a stop; padding to the widest cell aligns them
+# whatever the widths
+pad_columns() {
+    awk -F'\t' '
+        {
+            nf[NR] = NF
+            for (i = 1; i < NF; i++) if (length($i) > w[i]) w[i] = length($i)
+            line[NR] = $0
+        }
+        END {
+            for (n = 1; n in line; n++) {
+                split(line[n], f, "\t")
+                out = ""
+                for (i = 1; i < nf[n]; i++) out = out sprintf("%-*s  ", w[i], f[i])
+                print out f[nf[n]]
+            }
+        }
+    '
 }
 
 # branch → percent-encoded directory name
@@ -283,7 +331,15 @@ checkout_topic_branch() {
 require_topic_branch() {
     local dir=$1 branch=$2
     [ "$(git -C "$dir" rev-parse --abbrev-ref HEAD 2> /dev/null)" = "$branch" ] ||
-        die "$dir is not checked out on $branch (interrupted goto? remove it and retry)"
+        die "$dir is not checked out on $branch (interrupted goto? run gh topic rm $branch and retry)"
+}
+
+# dir → dies unless it is a git work tree: a hand-made dir is not a
+# topic, and user data must never be deleted
+require_clone() {
+    local dir=$1
+    [ "$(git -C "$dir" rev-parse --is-inside-work-tree 2> /dev/null)" = true ] ||
+        die "$dir is not a topic"
 }
 
 # dir → non-empty if work is not on a remote
@@ -307,6 +363,10 @@ case $1 in
     goto)
         [ $# -ge 2 ] || usage
         cmd_goto "${@:2}"
+        ;;
+    rm)
+        [ $# -ge 2 ] || usage
+        cmd_rm "${@:2}"
         ;;
     gc) cmd_gc "${@:2}" ;;
     ls) cmd_ls ;;
