@@ -34,12 +34,11 @@ touch "$W/f" && git -C "$W" add f && git -C "$W" commit -qm init
 # branches the PR fixtures reference; every branch is created in the
 # graph, but 239's head was deleted on origin — GitHub's post-merge
 # default — so the push list omits it: ls-remote must not see it
-for b in my-topic other fresh holmanb/syschanger-digest-glob keep-main-alive main-with-pr deleted-head holmanb/merged-fork; do
+for b in my-topic other fresh holmanb/syschanger-digest-glob deleted-head holmanb/merged-fork; do
     git -C "$W" branch "$b" main
 done
 git -C "$W" push -q "$FIXTURES/fork.git" main my-topic other fresh \
-    holmanb/syschanger-digest-glob keep-main-alive main-with-pr \
-    holmanb/merged-fork
+    holmanb/syschanger-digest-glob holmanb/merged-fork
 git -C "$W" push -q "$FIXTURES/other.git" main
 
 # GitHub serves every PR head as refs/pull/<N>/head on the BASE repo,

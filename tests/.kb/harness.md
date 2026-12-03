@@ -13,7 +13,7 @@ The `gh` stub forwards `gh topic ...` to `$GH_TOPIC_SCRIPT`, which `run-tests.sh
 
 ## §2 - The stub matches real `gh` where the script depends on it
 
-The stub's `pr view` finds a PR by branch name only when the head branch is in the base repo — a fork's PR is invisible to the by-name lookup, exactly as in real `gh`. `repo view` without a repo argument resolves the repo from the cwd's origin URL against a URL→repo table (`GH_STUB_FORK_URL`/`GH_STUB_FORK`, `GH_STUB_FOREIGN_URL`/`GH_STUB_FOREIGN`) and fails on any other URL, as gh fails on a remote that names no GitHub repo. A fixture that does not exercise a dependency must not fake it either. The stub validates `--json` fields against the sets real `gh` supports and fails on anything else, so the suite cannot pass on an invented field.
+The stub's `pr view` finds a PR by branch name only when the head branch is in the base repo — a fork's PR is invisible to the by-name lookup, exactly as in real `gh`. `repo view` without a repo argument resolves the repo from the cwd's origin URL against a URL→repo table (`GH_STUB_FORK_URL`/`GH_STUB_FORK`, `GH_STUB_FOREIGN_URL`/`GH_STUB_FOREIGN`) and fails on any other URL, as gh fails on a remote that names no GitHub repo. A fixture that does not exercise a dependency must not fake it either. The stub validates `--json` fields against the sets the script exercises and fails on anything else, so the suite cannot pass on an invented field and never fakes an unexercised one.
 
 ## §3 - The README is the source of truth for the fish wrapper
 

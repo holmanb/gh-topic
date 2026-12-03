@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# test stub for gh — backs repo view/clone and pr view from env/fixtures.
+# test stub for gh — backs repo view and pr view from env/fixtures.
 # gh-topic is exec'd from GH_TOPIC_SCRIPT so the suite tests the repo copy.
 set -u
-# the fields real gh supports; anything else must fail like real gh
-# would, so the suite cannot pass on an invented field
-GH_STUB_PR_FIELDS="headRefName state number isCrossRepository url"
-GH_STUB_REPO_FIELDS="name nameWithOwner url sshUrl"
+# the fields the script requests; anything else must fail, so the
+# suite cannot pass on an invented field, and a dependency the
+# suite does not exercise is never faked
+GH_STUB_PR_FIELDS="headRefName number isCrossRepository url"
+GH_STUB_REPO_FIELDS="name url"
 # gh resolves the repo from the cwd's remotes; the stub maps the
 # origin URL to a fixture repo and fails on any other, as gh fails
 # on a remote that names no GitHub repo
@@ -37,15 +38,11 @@ case "$1 $2" in
         esac
         case "$field" in
             name) echo "${nwo#*/}" ;;
-            nameWithOwner) echo "$nwo" ;;
-            url | sshUrl) echo "${GH_STUB_BASE_URL:?}" ;;
+            url) echo "${GH_STUB_BASE_URL:?}" ;;
         esac
         ;;
     "config get")
         [ "$3" = git_protocol ] && echo https
-        ;;
-    "repo clone")
-        exec git clone "$GH_STUB_FORK_URL" "${@: -1}"
         ;;
     "pr view")
         # gh finds a PR by number, but by branch only when the branch is
@@ -56,7 +53,7 @@ case "$1 $2" in
         if [[ $3 != [0-9]* ]]; then
             [ -z "$(awk -v k="$3" '$2==k && $4=="fork"' "$GH_STUB_PRS")" ] || exit 1
         fi
-        read -r num branch state forked <<< "$line"
+        read -r num branch _ forked <<< "$line"
         case " $GH_STUB_PR_FIELDS " in
             *" $5 "*) ;;
             *)
@@ -66,7 +63,6 @@ case "$1 $2" in
         esac
         case "$5" in
             headRefName) echo "$branch" ;;
-            state) echo "$state" ;;
             number) echo "$num" ;;
             isCrossRepository) [ "${forked:-}" = fork ] && echo true || echo false ;;
             url) echo "https://github.com/${GH_STUB_BASE:?}/pull/$num" ;;

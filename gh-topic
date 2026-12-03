@@ -104,7 +104,8 @@ cmd_rm() {
     require_branch "$branch"
     dir=$(topic_dir "$branch")
     [ -d "$dir" ] || die "no topic for $arg"
-    require_clone "$dir"
+    # a hand-made dir is not a topic, and user data must never be deleted
+    is_clone "$dir" || die "$dir is not a topic"
     # the namespace is shared: another repo's dir may collide with a
     # branch name. Removal is by explicit intent, so only a clone
     # positively resolving elsewhere is refused — an unresolvable
@@ -468,12 +469,6 @@ is_clone() {
 # cannot resolve — a remote naming no GitHub repo, or gh failing
 dir_repo() {
     (cd "$1" && gh repo view --json name -q .name 2> /dev/null) || true
-}
-
-# dir → dies unless it is a git work tree: a hand-made dir is not a
-# topic, and user data must never be deleted
-require_clone() {
-    is_clone "$1" || die "$1 is not a topic"
 }
 
 # dir → non-empty if work is not on a remote
