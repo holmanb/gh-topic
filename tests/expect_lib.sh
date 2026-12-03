@@ -27,12 +27,46 @@ mk_parent() {
     git -C "$T_PARENT" reset -q --hard FETCH_HEAD
 }
 
+# a parent whose shape a local clone cannot inherit, printed; kind:
+# shallow | partial | alternates | sha256. Each carries origin → the
+# fork fixture, so the script's startup resolves and the death
+# lands in require_cloneable_parent, before any dir is created
+mk_bad_parent() {
+    local kind=$1
+    local dir=$T_FIXTURES/bad-$kind
+    rm -rf "$dir"
+    case $kind in
+        # --depth bites only through the file:// transport
+        shallow) git clone -q --depth 1 "file://$T_PARENT" "$dir" ;;
+        partial)
+            git clone -q "$T_PARENT" "$dir" &&
+                git -C "$dir" config remote.origin.promisor true
+            ;;
+        alternates)
+            git clone -q "$T_PARENT" "$dir" &&
+                mkdir -p "$dir/.git/objects/info" &&
+                echo "$T_PARENT/.git/objects" > "$dir/.git/objects/info/alternates"
+            ;;
+        # an empty repo suffices: the format is a property of the
+        # object database, and the refusal precedes any fetch
+        sha256) git init -q -b main --object-format=sha256 "$dir" ;;
+    esac
+    if git -C "$dir" remote get-url origin > /dev/null 2>&1; then
+        git -C "$dir" remote set-url origin "$T_FIXTURES/fork.git"
+    else
+        git -C "$dir" remote add origin "$T_FIXTURES/fork.git"
+    fi
+    echo "$dir"
+}
+
 env_exports() {
     export PATH="$TESTS_DIR/stub:$PATH"
     export GH_STUB_FORK=fork/tako
     export GH_STUB_FORK_URL="$T_FIXTURES/fork.git"
     export GH_STUB_BASE=canonical/tako
     export GH_STUB_BASE_URL="$T_FIXTURES/base.git"
+    export GH_STUB_FOREIGN=other/tako-2
+    export GH_STUB_FOREIGN_URL="$T_FIXTURES/other.git"
     export GH_STUB_PRS="$T_FIXTURES/prs.txt"
     export GH_STUB_EDITOR_LOG="$T_FIXTURES/editor.log"
     export HOME=${GH_TOPIC_TEST_HOME:-/tmp/gh-topic-tests/home}

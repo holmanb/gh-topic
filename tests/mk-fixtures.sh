@@ -17,6 +17,13 @@ git init -q --bare -b main "$FIXTURES/base.git"
 git -C "$FIXTURES/base.git" config user.email t@t
 git -C "$FIXTURES/base.git" config user.name t
 
+# a foreign repo (tako-2) sharing the topic-root namespace: its
+# topic dir tako-2-feature collides with tako's branch 2-feature.
+# The branch is never checked out — the dir name is the collision
+git init -q --bare -b main "$FIXTURES/other.git"
+git -C "$FIXTURES/other.git" config user.email t@t
+git -C "$FIXTURES/other.git" config user.name t
+
 # a work repo to build the branches in, then push them all
 W=$FIXTURES/work
 git init -q -b main "$W"
@@ -33,6 +40,7 @@ done
 git -C "$W" push -q "$FIXTURES/fork.git" main my-topic other fresh \
     holmanb/syschanger-digest-glob keep-main-alive main-with-pr \
     holmanb/merged-fork
+git -C "$W" push -q "$FIXTURES/other.git" main
 
 # GitHub serves every PR head as refs/pull/<N>/head on the BASE repo,
 # a different repo from the parent's origin (the fork). The fork PRs
@@ -62,7 +70,8 @@ rm -rf "$W"
 # live only as pull refs (242 merged — the squash-merge shape, whose
 # commits reach no remote); 239 merged (head deleted from origin, per
 # the push list above); 240 a PR head named "main"; 243 a cross-fork
-# PR with no head ref at all.
+# PR with no head ref at all; 244 merged, on the branch whose dir
+# name collides with the foreign repo's topic (the ownership fixture).
 cat > "$FIXTURES/prs.txt" << 'EOF'
 234 my-topic MERGED
 235 other CLOSED
@@ -74,4 +83,5 @@ cat > "$FIXTURES/prs.txt" << 'EOF'
 241 holmanb/merged-fork MERGED fork
 242 gone-merged-fork MERGED fork
 243 vanished-fork-branch OPEN fork
+244 2-feature MERGED
 EOF

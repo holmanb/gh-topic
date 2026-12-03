@@ -115,6 +115,18 @@ a topic updates only that topic.
 independent clone, so the branch lives nowhere else. A topic with unmerged
 changes is refused without `--force`, and a directory that is not a clone is
 refused outright, so user data is never deleted.
+
+Removal is ownership-scoped: the topic-root namespace is shared, and `-` is
+legal in both repo and branch names, so `tako-2-feature` may be another
+repo's topic that collides with this repo's branch `2-feature`. Before
+removing, `gc` and `rm` prove the directory is this repo's clone by resolving
+the repo inside it: a hand-made directory is kept (`not a topic`), another
+repo's is kept (`belongs to <repo>`) — `--force` overrides unmerged changes
+but never ownership, since `gc` must never cross repos. `rm` removes another
+repo's directory only with `--force`. A directory `gh` cannot resolve is not
+proof of foreignness, so `gc` keeps it and `rm` removes it. `ls` hides
+hand-made directories but lists another repo's clones — a listing is not a
+removal.
 Branch names may contain `/`, which cannot appear in a directory name; `/` is
 percent-encoded (`feat/x` → `<repo>-feat%2Fx`), so one branch is always one
 directory.

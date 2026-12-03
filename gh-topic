@@ -90,7 +90,7 @@ cmd_goto() {
 # arg → topic removed: the directory, and with it the branch (a topic
 # is an independent clone, so the branch lives nowhere else)
 cmd_rm() {
-    local arg branch dir opt force='' args=()
+    local arg branch dir opt force='' args=() name
     # flags may come in any order
     for opt in "$@"; do
         case $opt in
@@ -105,6 +105,15 @@ cmd_rm() {
     dir=$(topic_dir "$branch")
     [ -d "$dir" ] || die "no topic for $arg"
     require_clone "$dir"
+    # the namespace is shared: another repo's dir may collide with a
+    # branch name. Removal is by explicit intent, so only a clone
+    # positively resolving elsewhere is refused — an unresolvable
+    # remote is not proof of foreignness, and rm is the recovery
+    # goto's error points at
+    name=$(dir_repo "$dir")
+    if [ -n "$name" ] && [ "$name" != "$repo" ] && [ -z "$force" ]; then
+        die "$dir is not a topic of this repo (--force to remove)"
+    fi
     if [ -n "$(unmerged_changes "$dir")" ] && [ -z "$force" ]; then
         die "$dir has unmerged changes (--force to remove)"
     fi
@@ -129,7 +138,7 @@ load_prs() {
 }
 
 cmd_gc() {
-    local dry='' force='' status=0 opt dir branch state prs
+    local dry='' force='' status=0 opt dir branch state prs name
     for opt in "$@"; do
         case $opt in
             --dry-run) dry=1 ;;
@@ -142,10 +151,34 @@ cmd_gc() {
         # no topics
         [ -d "$dir" ] || continue
         dir=${dir%/}
+        # a hand-made dir is not a topic, and user data must never
+        # be deleted; the check also precedes any fetch, so git's
+        # complaint about the dir never leaks
+        if ! is_clone "$dir"; then
+            echo "gh-topic: keeping $dir (not a topic)" >&2
+            status=1
+            continue
+        fi
         branch=${dir#"$root/$repo"-}
         branch=$(dirname_to_branch "$branch")
         state=$(awk -F'\t' -v b="$branch" '$2==b {print $3; found=1; exit} END {exit !found}' "$prs") || continue
         case $state in MERGED | CLOSED) ;; *) continue ;; esac
+        # a removal candidate is proven this repo's before deletion:
+        # the glob cannot tell another repo's colliding dir apart
+        # (tako-2-feature), and --force never crosses repos. What
+        # gh cannot resolve is kept too — gc removes only what it
+        # can prove
+        name=$(dir_repo "$dir")
+        if [ -z "$name" ]; then
+            echo "gh-topic: keeping $dir (cannot resolve repo)" >&2
+            status=1
+            continue
+        fi
+        if [ "$name" != "$repo" ]; then
+            echo "gh-topic: keeping $dir (belongs to $name)" >&2
+            status=1
+            continue
+        fi
         if [ -n "$(unmerged_changes "$dir")" ] && [ -z "$force" ]; then
             echo "gh-topic: keeping $dir (unmerged changes)" >&2
             status=1
@@ -164,11 +197,16 @@ cmd_gc() {
 
 cmd_ls() {
     local dir branch pr prs
+    [ $# -eq 0 ] || usage
     prs=$(load_prs)
     for dir in "$root/$repo"-*/; do
         # no topics
         [ -d "$dir" ] || continue
         dir=${dir%/}
+        # a hand-made dir is not a topic; a foreign clone shares the
+        # namespace and is listed — the name keying cannot tell it
+        # apart, and a listing is not a removal
+        is_clone "$dir" || continue
         branch=${dir#"$root/$repo"-}
         branch=$(dirname_to_branch "$branch")
         pr=$(awk -F'\t' -v b="$branch" '$2==b {print $1; found=1; exit} END {exit !found}' "$prs") || pr='-'
@@ -306,9 +344,13 @@ base_url() {
 # repo, so the url names it; there is no baseRepository field to ask
 # for, and the url is the one field that always names the base
 base_from_url() {
-    local url=$1
-    echo "$url" | sed -E 's#^https://[^/]+/##; s#/pull/[0-9]+$##' ||
-        die "cannot parse PR url $url"
+    local url=$1 base
+    # sed succeeds on any input, so the parse is proven by the shape
+    base=$(echo "$url" | sed -E 's#^https://[^/]+/##; s#/pull/[0-9]+$##')
+    case $base in
+        '' | /* | */ | */*/*) die "cannot parse PR url $url" ;;
+    esac
+    echo "$base"
 }
 
 # arg, branch → where the PR head lives, printed: "origin" when
@@ -416,12 +458,22 @@ require_topic_branch() {
         die "$dir is not checked out on $branch (interrupted goto? run gh topic rm $branch and retry)"
 }
 
+# dir → whether it is a git work tree: a hand-made dir is not a
+# topic
+is_clone() {
+    [ "$(git -C "$1" rev-parse --is-inside-work-tree 2> /dev/null)" = true ]
+}
+
+# dir → the repo name gh resolves inside it, printed; empty when gh
+# cannot resolve — a remote naming no GitHub repo, or gh failing
+dir_repo() {
+    (cd "$1" && gh repo view --json name -q .name 2> /dev/null) || true
+}
+
 # dir → dies unless it is a git work tree: a hand-made dir is not a
 # topic, and user data must never be deleted
 require_clone() {
-    local dir=$1
-    [ "$(git -C "$dir" rev-parse --is-inside-work-tree 2> /dev/null)" = true ] ||
-        die "$dir is not a topic"
+    is_clone "$1" || die "$1 is not a topic"
 }
 
 # dir → non-empty if work is not on a remote
@@ -451,6 +503,6 @@ case $1 in
         cmd_rm "${@:2}"
         ;;
     gc) cmd_gc "${@:2}" ;;
-    ls) cmd_ls ;;
+    ls) cmd_ls "${@:2}" ;;
     *) usage ;;
 esac

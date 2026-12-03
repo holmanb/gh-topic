@@ -6,14 +6,27 @@ set -u
 # would, so the suite cannot pass on an invented field
 GH_STUB_PR_FIELDS="headRefName state number isCrossRepository url"
 GH_STUB_REPO_FIELDS="name nameWithOwner url sshUrl"
+# gh resolves the repo from the cwd's remotes; the stub maps the
+# origin URL to a fixture repo and fails on any other, as gh fails
+# on a remote that names no GitHub repo
+resolve_repo() {
+    url=$(git remote get-url origin 2> /dev/null) || return 1
+    case "$url" in
+        "$GH_STUB_FORK_URL") echo "${GH_STUB_FORK:?}" ;;
+        "$GH_STUB_FOREIGN_URL") echo "${GH_STUB_FOREIGN:?}" ;;
+        *) return 1 ;;
+    esac
+}
 case "$1 $2" in
     "repo view")
         # a repo argument shifts the json field one position right;
         # only the base repo is ever addressed by name
         if [ "$3" = --json ]; then
             field=$4
+            nwo=$(resolve_repo) || exit 1
         else
             field=$5
+            nwo=$3
         fi
         case " $GH_STUB_REPO_FIELDS " in
             *" $field "*) ;;
@@ -23,8 +36,8 @@ case "$1 $2" in
                 ;;
         esac
         case "$field" in
-            name) echo "${GH_STUB_FORK#*/}" ;;
-            nameWithOwner) echo "$GH_STUB_FORK" ;;
+            name) echo "${nwo#*/}" ;;
+            nameWithOwner) echo "$nwo" ;;
             url | sshUrl) echo "${GH_STUB_BASE_URL:?}" ;;
         esac
         ;;
@@ -60,9 +73,15 @@ case "$1 $2" in
         esac
         ;;
     "pr list")
-        # JSON array — matches gh pr list --json output
-        awk '{printf "{\"number\":%s,\"headRefName\":\"%s\",\"state\":\"%s\"},\n", $1, $2, $3}' "$GH_STUB_PRS" |
-            sed '1s/^/[/; $s/,$/\n]/'
+        # JSON array — matches gh pr list --json output; an empty
+        # table is [], as gh prints it
+        [ -f "$GH_STUB_PRS" ] || exit 1
+        if [ -s "$GH_STUB_PRS" ]; then
+            awk '{printf "{\"number\":%s,\"headRefName\":\"%s\",\"state\":\"%s\"},\n", $1, $2, $3}' "$GH_STUB_PRS" |
+                sed '1s/^/[/; $s/,$/\n]/'
+        else
+            echo "[]"
+        fi
         ;;
     topic*)
         exec "${GH_TOPIC_SCRIPT:?}" "${@:2}"

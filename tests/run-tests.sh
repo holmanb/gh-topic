@@ -226,6 +226,22 @@ expect_fail "new: parent's default branch name dies" \
         echo "ok: failed new leaves no orphan clone"
     }
 
+# an existing topic dir is refused, not silently reused
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+expect_ok "new: creates the topic" new exists-check
+expect_fail "new: existing topic dir dies" "already exists" new exists-check
+
+# a parent whose shape a local clone cannot inherit is refused by
+# name, before any dir is created: shallow, partial, alternates, sha256
+for kind in shallow partial alternates sha256; do
+    rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+    p=$(mk_bad_parent "$kind")
+    cd "$p" || exit 1
+    expect_fail "new: $kind parent dies" \
+        "cannot clone locally: parent is $kind" new x
+    cd "$T_PARENT" || exit 1
+done
+
 # new --open launches the editor on the fresh topic: the stub records
 # its arguments, so the launch itself is asserted, not just the rc
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
@@ -340,6 +356,50 @@ expect_fail "gc: merged cross-fork topic kept as unmerged" \
     "unmerged changes" gc --dry-run
 expect_out "gc: --force collects the merged cross-fork topic" \
     "gone-merged-fork" gc --force
+
+# --- gc: ownership — only this repo's topics are collected ---
+# a hand-made dir named after a merged PR's branch is not a topic:
+# kept with a nonzero exit, its data intact, and no git noise about it
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT/gh-topic/tako-my-topic"
+echo precious > "$T_ROOT/gh-topic/tako-my-topic/data"
+expect_fail "gc: hand-made dir is kept" "not a topic" gc --dry-run
+case $TOPIC_ERR in
+    *fatal*)
+        FAIL=$((FAIL + 1))
+        echo "FAIL: gc: hand-made dir leaked git noise"
+        ;;
+    *)
+        PASS=$((PASS + 1))
+        echo "ok: gc: hand-made dir produces no git noise"
+        ;;
+esac
+expect_fail "gc: --force keeps a hand-made dir" "not a topic" gc --force
+if [ -f "$T_ROOT/gh-topic/tako-my-topic/data" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: gc: hand-made dir's data survives --force"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: gc: --force deleted a hand-made dir"
+fi
+
+# a foreign repo's topic (tako-2) collides with this repo's branch
+# 2-feature (PR 244, merged): kept even with --force — gc never
+# crosses repos, force or not
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+git clone -q "$T_FIXTURES/other.git" "$T_ROOT/gh-topic/tako-2-feature"
+expect_fail "gc: foreign topic is kept" "belongs to tako-2" gc --dry-run
+expect_fail "gc: --force keeps a foreign topic" "belongs to tako-2" gc --force
+if [ -d "$T_ROOT/gh-topic/tako-2-feature" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: gc: foreign topic survives --force"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: gc: --force removed a foreign topic"
+fi
+
+# unknown flags are a usage error, as in every other subcommand
+expect_fail "gc: unknown flag dies with usage" "usage:" gc --bogus
+
 # a read-only topic root makes the clone fail inside clone_topic
 RO=$T_FIXTURES/ro-root
 rm -rf "$RO" && mkdir -p "$RO"
@@ -470,6 +530,21 @@ expect_ok "rm: --force before the name works" rm --force fresh
         echo "FAIL: rm: --force before the name left the topic"
     }
 
+# a foreign repo's topic is refused without --force: the namespace
+# is shared, and only the flag overrides the explicit intent
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+git clone -q "$T_FIXTURES/other.git" "$T_ROOT/gh-topic/tako-2-feature"
+expect_fail "rm: foreign topic is refused" \
+    "not a topic of this repo" rm 2-feature
+expect_ok "rm: --force removes a foreign topic" rm 2-feature --force
+if [ ! -e "$T_ROOT/gh-topic/tako-2-feature" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: rm: --force removed the foreign topic"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: rm: --force left the foreign topic"
+fi
+
 # a cross-fork topic has no upstream — the pull ref is not a branch —
 # so unmerged_changes compares against all remotes, and the PR head
 # is on none of them; rm refuses without --force
@@ -597,6 +672,26 @@ else
     FAIL=$((FAIL + 1))
     echo "FAIL: ls: aligned lines wrong: out=$TOPIC_OUT; want=$want"
 fi
+
+# a hand-made dir is not a topic and is not listed; a foreign clone
+# shares the namespace and is listed — a listing is not a removal
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto fresh > /dev/null
+mkdir -p "$T_ROOT/gh-topic/tako-handmade"
+git clone -q "$T_FIXTURES/other.git" "$T_ROOT/gh-topic/tako-2-feature"
+topic ls
+want="244  2-feature  $T_ROOT/gh-topic/tako-2-feature
+236  fresh      $T_ROOT/gh-topic/tako-fresh"
+if [ "$TOPIC_OUT" = "$want" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: ls: hand-made hidden, foreign clone listed"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: ls: ownership filtering wrong: out=$TOPIC_OUT; want=$want"
+fi
+
+# extra arguments are a usage error, as in every other subcommand
+expect_fail "ls: extra argument dies with usage" "usage:" ls extra
 
 # --- fish wrapper, extracted from README (source of truth) ---
 # a failing goto must not cd; a succeeding one must cd.

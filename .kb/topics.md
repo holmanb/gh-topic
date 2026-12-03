@@ -13,7 +13,7 @@ A topic lives in `$GH_TOPIC_ROOT/gh-topic/<repo>-<branch>`, the branch percent-e
 
 ## §2 - The topic root isolates removals
 
-Everything a topic owns is under the `gh-topic` subdirectory of the root, and `gc` removes only directories matching `<repo>-*` inside it. The subdirectory isolates topics from unrelated content under the root, so removal cannot reach anything a topic does not own.
+Everything a topic owns is under the `gh-topic` subdirectory of the root, and `gc` removes only directories matching `<repo>-*` inside it that prove to be this repo's clones (see Ownership). The subdirectory isolates topics from unrelated content under the root, and the proof isolates them from colliding directories inside it, so removal cannot reach anything a topic does not own.
 
 ## §3 - Topics are clones, not worktrees
 
@@ -33,11 +33,11 @@ An existing directory is accepted by `goto` only if it is checked out on the top
 
 ## §7 - `gc` removes only what a merged or closed PR owns
 
-A topic without a PR is never removed — a fresh `new` topic has none yet. A topic with unmerged changes is kept unless `--force` is given, and `--dry-run` lists without removing. `gc` exits nonzero when it kept a topic with unmerged changes.
+A topic without a PR is never removed — a fresh `new` topic has none yet. A removal candidate is proven this repo's before deletion: a hand-made dir is kept (`not a topic`), another repo's colliding dir is kept (`belongs to <repo>`), and `--force` overrides unmerged changes but never ownership — `gc` never crosses repos. What gh cannot resolve is kept too; `gc` removes only what it can prove. A topic with unmerged changes is kept unless `--force` is given, and `--dry-run` lists without removing. `gc` exits nonzero when it kept a topic.
 
 ## §8 - `rm` removes one named topic, whatever its PR state
 
-`rm` addresses one topic by branch or PR number and removes it regardless of PR state — the open-PR case `gc` cannot handle. A topic with unmerged changes is refused without `--force`, the same rule as `gc`. A topic without a PR is removable: `new` creates the branch before any PR exists.
+`rm` addresses one topic by branch or PR number and removes it regardless of PR state — the open-PR case `gc` cannot handle. A dir that positively resolves to another repo is refused without `--force` — the namespace is shared and a branch name may collide with another repo's dir; what gh cannot resolve is not proof of foreignness, and is removed. A topic with unmerged changes is refused without `--force`, the same rule as `gc`. A topic without a PR is removable: `new` creates the branch before any PR exists.
 
 ## §9 - Only a clone is a topic, to removal
 
@@ -58,6 +58,10 @@ Any failure after a directory is created removes it before dying: a failed clone
 
 `new` and `goto` accept `--open` in any position; it launches `$GH_TOPIC_EDITOR` (default: `code`) on the topic directory. An editor failure is tolerated — the path is still printed, per §4.
 
+## Ownership
+
+`gc` and `rm` prove a candidate is this repo's topic before removing it: the repo name `gh` resolves inside the dir must equal the parent's. The name is the same key that names the dir, so a GitHub rename resolves consistently in parent and topic alike — gh follows the redirect — and the proof needs no stored state. A dir gh cannot resolve is not proof of foreignness (an interrupted goto's clone carries the parent's local path as origin), so `rm` removes it and `gc` keeps it. `ls` applies only the clone check: a foreign clone shares the namespace and is listed, a hand-made dir is hidden — a listing is not a removal.
+
 ## Repo keying
 
-The directory is keyed by the repo's name alone (`gh repo view --json name`), so same-named repositories from different owners share one topic-root namespace.
+The directory is keyed by the repo's name alone (`gh repo view --json name`), so same-named repositories from different owners share one topic-root namespace — and the same key scopes removal; see Ownership.
