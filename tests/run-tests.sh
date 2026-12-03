@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # gh-topic regression suite. Builds fixtures into a scratch dir, then
-# covers: new, goto (PR + branch), the fork-PR-by-number fix, gc, and
-# fork PRs whose branch is absent from the parent's origin.
+# covers: new, goto (PR + branch), the fork-PR-by-number fix, gc, rm,
+# ls, and cross-fork PRs whose heads live only as pull refs.
 set -u
 PASS=0
 FAIL=0
@@ -47,12 +47,43 @@ else
     echo "FAIL: goto: fork topic dir/checkout wrong"
 fi
 
-# 238 is a fork PR whose branch is NOT pushed to origin.
-# Must die with the explicit cross-fork message, not "no PR for branch".
+# 238 is a cross-fork PR: the head branch lives on another fork, and
+# the base repo — a different repo from the parent's origin — serves
+# the head as refs/pull/238/head. goto must fetch it from there, with
+# no fork remote, and check out the branch with no upstream (the pull
+# ref is not a branch)
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
-expect_fail "goto: fork PR with absent branch dies with cross-fork message" \
-    "cross-fork PRs are not supported" \
-    goto 238
+expect_ok "goto: cross-fork PR by number creates the topic" goto 238
+if [ "$(git -C "$T_ROOT/gh-topic/tako-gone-fork-branch" rev-parse --abbrev-ref HEAD)" = gone-fork-branch ] &&
+    [ -f "$T_ROOT/gh-topic/tako-gone-fork-branch/gone-fork-branch" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: goto: cross-fork topic checked out at the PR head"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: goto: cross-fork checkout wrong"
+fi
+if git -C "$T_ROOT/gh-topic/tako-gone-fork-branch" rev-parse --abbrev-ref "@{u}" > /dev/null 2>&1; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL: goto: cross-fork topic has an upstream"
+else
+    PASS=$((PASS + 1))
+    echo "ok: goto: cross-fork topic has no upstream"
+fi
+expect_ok "goto: second visit to a cross-fork topic stays quiet" goto 238
+
+# 243 is a cross-fork PR with no head ref on the base repo at all:
+# the diagnosis must come before any clone is made
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+expect_fail "goto: cross-fork PR without a head ref dies" \
+    "no head ref for PR 243" \
+    goto 243
+if [ -n "$(compgen -G "$T_ROOT/gh-topic/tako-*")" ]; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL: headless cross-fork PR left a dir"
+else
+    PASS=$((PASS + 1))
+    echo "ok: headless cross-fork PR leaves no dir"
+fi
 
 # 239: a merged base-repo PR whose head branch was deleted from origin
 # (GitHub's post-merge default). Both by branch and by number, the
@@ -260,6 +291,15 @@ esac
 rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
 topic goto 241 > /dev/null
 expect_out "gc: dry-run lists fork-PR topic" "holmanb%2Fmerged-fork" gc --dry-run
+
+# a merged cross-fork PR (242) whose commits reached no remote — the
+# squash-merge shape — is kept as unmerged; --force collects it
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto 242 > /dev/null
+expect_fail "gc: merged cross-fork topic kept as unmerged" \
+    "unmerged changes" gc --dry-run
+expect_out "gc: --force collects the merged cross-fork topic" \
+    "gone-merged-fork" gc --force
 # a read-only topic root makes the clone fail inside clone_topic
 RO=$T_FIXTURES/ro-root
 rm -rf "$RO" && mkdir -p "$RO"
@@ -388,6 +428,23 @@ expect_ok "rm: --force before the name works" rm --force fresh
     {
         FAIL=$((FAIL + 1))
         echo "FAIL: rm: --force before the name left the topic"
+    }
+
+# a cross-fork topic has no upstream — the pull ref is not a branch —
+# so unmerged_changes compares against all remotes, and the PR head
+# is on none of them; rm refuses without --force
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+topic goto 238 > /dev/null
+expect_fail "rm: cross-fork PR head counts as unmerged" \
+    "unmerged changes" rm 238
+expect_ok "rm: --force removes a cross-fork topic" rm 238 --force
+[ ! -e "$T_ROOT/gh-topic/tako-gone-fork-branch" ] && {
+    PASS=$((PASS + 1))
+    echo "ok: rm: --force removed the cross-fork topic"
+} ||
+    {
+        FAIL=$((FAIL + 1))
+        echo "FAIL: rm: --force left the cross-fork topic"
     }
 
 # a hand-made dir is not a topic: rm must refuse, not delete user data

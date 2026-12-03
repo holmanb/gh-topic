@@ -13,7 +13,7 @@ The `gh` stub forwards `gh topic ...` to `$GH_TOPIC_SCRIPT`, which `run-tests.sh
 
 ## §2 - The stub matches real `gh` where the script depends on it
 
-The stub's `pr view` finds a PR by branch name only when the head branch is in the base repo — a fork's PR is invisible to the by-name lookup, exactly as in real `gh`. A fixture that does not exercise a dependency must not fake it either.
+The stub's `pr view` finds a PR by branch name only when the head branch is in the base repo — a fork's PR is invisible to the by-name lookup, exactly as in real `gh`. A fixture that does not exercise a dependency must not fake it either. The stub validates `--json` fields against the sets real `gh` supports and fails on anything else, so the suite cannot pass on an invented field.
 
 ## §3 - The README is the source of truth for the fish wrapper
 
@@ -28,11 +28,11 @@ The fish test extracts the wrapper from `README.md` and runs it, so the document
 
 ## Fixtures
 
-`mk-fixtures.sh` builds, idempotently, a bare `fork.git` with the branches the PR table references, plus `prs.txt`. The table covers: merged and closed base PRs (234, 235), an open base PR (236), fork PRs (237, present on origin; 238, absent), a merged PR whose head was deleted from origin (239 — created in the graph but omitted from the push list, so `ls-remote` cannot see it), a PR head named `main` (240), and a merged fork PR (241).
+`mk-fixtures.sh` builds, idempotently, a bare `fork.git` — the parent's origin — with the branches the PR table references, a bare `base.git` serving the PR heads as `refs/pull/<N>/head` (the base repo is a different repo from origin, as in a fork workflow), and `prs.txt`. The table covers: merged and closed base PRs (234, 235), an open base PR (236), fork PRs whose heads are their origin branches (237, 241), cross-fork PRs whose heads live only as pull refs (238 open; 242 merged — the squash-merge shape; 243 absent entirely), a merged PR whose head was deleted from origin (239 — created in the graph but omitted from the push list, so `ls-remote` cannot see it), and a PR head named `main` (240).
 
 ## Stubs
 
-The `gh` stub is driven by `GH_STUB_*` variables: `GH_STUB_FORK` (repo), `GH_STUB_FORK_URL` (clone URL), `GH_STUB_PRS` (PR table), `GH_STUB_EDITOR_LOG`. The `code` stub appends its arguments to the log, so tests assert the editor was launched on the topic directory, not merely that the command succeeded.
+The `gh` stub is driven by `GH_STUB_*` variables: `GH_STUB_FORK` (repo), `GH_STUB_FORK_URL` (clone URL), `GH_STUB_BASE` (base repo nameWithOwner), `GH_STUB_BASE_URL` (base repo clone URL), `GH_STUB_PRS` (PR table), `GH_STUB_EDITOR_LOG`. The `code` stub appends its arguments to the log, so tests assert the editor was launched on the topic directory, not merely that the command succeeded.
 
 ## Isolation
 

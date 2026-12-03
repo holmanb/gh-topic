@@ -48,7 +48,7 @@ cmd_new() {
 }
 
 cmd_goto() {
-    local arg open='' dir branch opt args=()
+    local arg open='' dir branch from opt args=()
     # flags may come in any order
     for opt in "$@"; do
         case $opt in
@@ -70,9 +70,13 @@ cmd_goto() {
         if ! is_pr "$arg"; then
             gh pr view "$branch" --json number > /dev/null || die "no PR for branch $branch"
         fi
-        origin_has_branch "$arg" "$branch"
+        from=$(head_source "$arg" "$branch")
         dir=$(clone_topic "$branch")
-        checkout_topic_branch "$dir" "$branch"
+        if [ "$from" = origin ]; then
+            checkout_topic_branch "$dir" "$branch"
+        else
+            checkout_pull_head "$dir" "$branch" "$arg" "$from"
+        fi
     else
         # an existing dir must be the topic: an interrupted goto
         # leaves a clone on its initial branch
@@ -268,19 +272,59 @@ clone_topic() {
 # whether a goto argument is a PR number
 is_pr() { [[ $1 =~ ^[0-9]+$ ]]; }
 
-# arg, branch → present on origin, or die with a factual cause, before any
-# clone is made. The argument decides the diagnosis: a number addresses
-# a fork's PR (a by-name lookup cannot), so cross-fork is the answer
-# there; a branch argument names a base-repo PR, and a base PR whose
-# branch is gone has had its head deleted — the normal merged state.
-origin_has_branch() {
-    local arg=$1 branch=$2
-    if ! git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1; then
-        if is_pr "$arg" &&
-            gh pr view "$arg" --json isCrossRepository -q .isCrossRepository 2> /dev/null | grep -qx true; then
-            die "cross-fork PRs are not supported yet (PR $arg's head branch $branch lives on a fork)"
-        fi
-        die "no branch $branch on origin (merged PRs have their head branch deleted)"
+# repo nameWithOwner → clone URL, printed. The base repo is not
+# origin — the fork — so it must be addressed explicitly; gh's
+# protocol config decides the form, as gh's own checkout does
+base_url() {
+    local base=$1 field=url
+    if [ "$(gh config get git_protocol 2> /dev/null)" = ssh ]; then
+        field=sshUrl
+    fi
+    gh repo view "$base" --json "$field" -q ".$field" ||
+        die "cannot resolve $base"
+}
+
+# PR url → base repo nameWithOwner, printed. A PR lives on its base
+# repo, so the url names it; there is no baseRepository field to ask
+# for, and the url is the one field that always names the base
+base_from_url() {
+    local url=$1
+    echo "$url" | sed -E 's#^https://[^/]+/##; s#/pull/[0-9]+$##' ||
+        die "cannot parse PR url $url"
+}
+
+# arg, branch → where the PR head lives, printed: "origin" when
+# origin's branch is the head, else the base repo's URL to fetch
+# refs/pull/<N>/head from — GitHub serves every PR head there, so a
+# fork's PR needs no fork remote. A branch argument names a base-repo
+# PR, whose deleted head is the normal merged state; a cross-fork
+# PR's head lives on another fork, so origin's same-named branch is
+# the head only when its sha matches the pull ref's — a coincidence
+# is not the head. Dies before any clone is made, with the factual
+# cause.
+head_source() {
+    local arg=$1 branch=$2 cross=false base burl tip pull url
+    if is_pr "$arg"; then
+        cross=$(gh pr view "$arg" --json isCrossRepository -q .isCrossRepository 2> /dev/null) ||
+            die "no PR $arg"
+    fi
+    if [ "$cross" != true ]; then
+        git ls-remote --exit-code origin "refs/heads/$branch" > /dev/null 2>&1 ||
+            die "no branch $branch on origin (merged PRs have their head branch deleted)"
+        echo origin
+        return
+    fi
+    url=$(gh pr view "$arg" --json url -q .url) ||
+        die "no PR $arg"
+    base=$(base_from_url "$url")
+    burl=$(base_url "$base")
+    tip=$(git ls-remote origin "refs/heads/$branch" 2> /dev/null | awk '{print $1}') || true
+    pull=$(git ls-remote "$burl" "refs/pull/$arg/head" 2> /dev/null | awk '{print $1}') || true
+    [ -n "$pull" ] || die "no head ref for PR $arg on $base"
+    if [ -n "$tip" ] && [ "$tip" = "$pull" ]; then
+        echo origin
+    else
+        echo "$burl"
     fi
 }
 
@@ -319,6 +363,26 @@ checkout_topic_branch() {
             die "cannot fetch $branch from origin"
         }
     git -C "$dir" checkout -B "$branch" --track "origin/$branch" >&2 ||
+        {
+            rm -rf "$dir"
+            die "cannot check out $branch"
+        }
+}
+
+# dir, branch, PR, base URL → head checked out from the base repo's
+# refs/pull/<N>/head. No --track: the ref is not a branch, so the
+# topic has no upstream and unmerged_changes falls back to comparing
+# against all remotes; -B because a head branch named like the
+# clone's initial branch (e.g. a PR whose head is "main") would make
+# -b refuse the name
+checkout_pull_head() {
+    local dir=$1 branch=$2 pr=$3 burl=$4
+    git -C "$dir" fetch --quiet "$burl" "refs/pull/$pr/head" >&2 ||
+        {
+            rm -rf "$dir"
+            die "cannot fetch PR $pr from $burl"
+        }
+    git -C "$dir" checkout -B "$branch" FETCH_HEAD >&2 ||
         {
             rm -rf "$dir"
             die "cannot check out $branch"

@@ -125,3 +125,10 @@ all-numeric branch name (`123`) is not addressable by `goto`.
 Branch names are git's, with one exception: a leading `-` is a valid git
 ref but cannot be passed through any command line, so `new` and `goto`
 refuse it.
+
+A cross-fork PR — whose head branch lives on a fork — is addressable by
+number. GitHub serves every PR head as `refs/pull/<N>/head` on the base
+repo, so the topic is cloned from the parent and the head fetched from
+the base repo; no fork remote is needed. The pull ref is not a branch, so the
+topic has no upstream: `gc` and `rm` treat its commits as unmerged and
+keep it unless `--force` is given.

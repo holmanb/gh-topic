@@ -2,12 +2,34 @@
 # test stub for gh — backs repo view/clone and pr view from env/fixtures.
 # gh-topic is exec'd from GH_TOPIC_SCRIPT so the suite tests the repo copy.
 set -u
+# the fields real gh supports; anything else must fail like real gh
+# would, so the suite cannot pass on an invented field
+GH_STUB_PR_FIELDS="headRefName state number isCrossRepository url"
+GH_STUB_REPO_FIELDS="name nameWithOwner url sshUrl"
 case "$1 $2" in
     "repo view")
-        case "$4" in
+        # a repo argument shifts the json field one position right;
+        # only the base repo is ever addressed by name
+        if [ "$3" = --json ]; then
+            field=$4
+        else
+            field=$5
+        fi
+        case " $GH_STUB_REPO_FIELDS " in
+            *" $field "*) ;;
+            *)
+                echo "gh: unknown JSON field: $field" >&2
+                exit 1
+                ;;
+        esac
+        case "$field" in
             name) echo "${GH_STUB_FORK#*/}" ;;
             nameWithOwner) echo "$GH_STUB_FORK" ;;
+            url | sshUrl) echo "${GH_STUB_BASE_URL:?}" ;;
         esac
+        ;;
+    "config get")
+        [ "$3" = git_protocol ] && echo https
         ;;
     "repo clone")
         exec git clone "$GH_STUB_FORK_URL" "${@: -1}"
@@ -22,17 +44,25 @@ case "$1 $2" in
             [ -z "$(awk -v k="$3" '$2==k && $4=="fork"' "$GH_STUB_PRS")" ] || exit 1
         fi
         read -r num branch state forked <<< "$line"
+        case " $GH_STUB_PR_FIELDS " in
+            *" $5 "*) ;;
+            *)
+                echo "gh: unknown JSON field: $5" >&2
+                exit 1
+                ;;
+        esac
         case "$5" in
             headRefName) echo "$branch" ;;
             state) echo "$state" ;;
             number) echo "$num" ;;
             isCrossRepository) [ "${forked:-}" = fork ] && echo true || echo false ;;
+            url) echo "https://github.com/${GH_STUB_BASE:?}/pull/$num" ;;
         esac
         ;;
     "pr list")
         # JSON array — matches gh pr list --json output
-        awk '{printf "{\"number\":%s,\"headRefName\":\"%s\",\"state\":\"%s\"},\n", $1, $2, $3}' "$GH_STUB_PRS" \
-            | sed '1s/^/[/; $s/,$/\n]/'
+        awk '{printf "{\"number\":%s,\"headRefName\":\"%s\",\"state\":\"%s\"},\n", $1, $2, $3}' "$GH_STUB_PRS" |
+            sed '1s/^/[/; $s/,$/\n]/'
         ;;
     topic*)
         exec "${GH_TOPIC_SCRIPT:?}" "${@:2}"

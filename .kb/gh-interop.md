@@ -15,13 +15,11 @@ A `goto` argument that is all digits is resolved by number; anything else is a b
 
 `gh` finds a PR by branch name only when the head branch is in the base repo; a fork's PR is invisible to that lookup. Numbers therefore never go through the by-name path, and a branch argument without a PR dies with "no PR for branch".
 
-## §3 - Cross-fork checkouts are refused, not approximated
-
-A fork PR whose head branch is absent from the parent's origin cannot be cloned from origin. The failure is diagnosed before any clone is made, with the cross-fork cause; cloning something else silently would be worse. Tracked in `TODO.md`.
+## §3 - Revoked
 
 ## §4 - A deleted head is the merged state
 
-A merged base-repo PR has its head branch deleted on origin — GitHub's post-merge default. `origin_has_branch` proves the branch's presence before cloning and reports its absence as the factual cause, instead of failing later inside a half-made clone.
+A merged base-repo PR has its head branch deleted on origin — GitHub's post-merge default. `head_source` proves the head's presence before cloning and reports its absence as the factual cause, instead of failing later inside a half-made clone.
 
 ## §5 - PR data comes from one call, and API failure is fatal
 
@@ -30,6 +28,10 @@ A merged base-repo PR has its head branch deleted on origin — GitHub's post-me
 ## §6 - External `jq` where stdout is redirected
 
 `gh`'s internal `-q` flag fails when stdout is redirected, so where output lands in a file, the script pipes `gh`'s JSON through external `jq` instead.
+
+## §7 - A cross-fork head is fetched from the base repo
+
+GitHub serves every PR head as `refs/pull/<N>/head` on the base repo, which is not necessarily the parent's origin — in a fork workflow origin is the user's fork, which serves no pull refs. The base repo is resolved through `gh` (`baseRepository`, its URL per gh's protocol config) and the head fetched from there, so no fork remote is needed. `head_source` decides where the head lives — origin's same-named branch is the head only when its sha matches the base's pull ref, a coincidence is not the head — and dies before any clone when the pull ref is missing. The pull ref is not a branch, so the topic has no upstream and `unmerged_changes` compares against all remotes; a squash-merged cross-fork PR is therefore kept as unmerged, and `--force` collects it.
 
 
 # Concepts
