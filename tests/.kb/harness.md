@@ -38,6 +38,10 @@ The `gh` stub is driven by `GH_STUB_*` variables: `GH_STUB_FORK` (repo), `GH_STU
 
 The suite overrides `GH_TOPIC_ROOT`, `HOME`, and `PATH` (stub first), and runs from the parent clone, so it never touches real user data. The parent's `origin` points at the fork fixture, mirroring the user's topology.
 
+## The parent's history
+
+`mk_parent` seeds `main` from the fixture's own commit (`fetch` + `reset --hard`), so the parent's `HEAD` is always on origin. A fresh init commit would land in another second than `mk-fixtures`' commit and differ from `fork.git`'s main — a `new`-topic's branch tip would then be unreachable from any remote, `unmerged_changes` would report the init commit as work, and `rm`/`gc` tests would flake on commit timing.
+
 ## ls output
 
 `ls` space-pads columns to the widest cell with two-space gaps, so the suite asserts exact lines: a lone topic's row carries no padding, and the multi-topic case pins the cross-row width computation.

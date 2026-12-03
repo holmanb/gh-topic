@@ -33,6 +33,46 @@ else
     echo "ok: new: topic branch has no upstream"
 fi
 
+# --- gh setup: topics inherit gh's default-repo resolution ---
+# gh stores its base-repo choice in git config (remote.<name>.gh-resolved),
+# which a clone does not carry; without it gh inside a topic with two
+# remotes refuses to pick a base repo. The parent gets the upstream remote
+# and the resolution, then both new and goto topics must carry both.
+git -C "$T_PARENT" remote add upstream "$T_FIXTURES/base.git"
+git -C "$T_PARENT" config --add remote.upstream.gh-resolved base
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+expect_ok "gh setup: new copies the parent's gh resolution" new resolved-topic
+if [ "$(git -C "$T_ROOT/gh-topic/tako-resolved-topic" config --get remote.upstream.gh-resolved)" = base ] &&
+    [ "$(git -C "$T_ROOT/gh-topic/tako-resolved-topic" remote get-url upstream)" = "$T_FIXTURES/base.git" ]; then
+    PASS=$((PASS + 1))
+    echo "ok: gh setup: new topic carries resolution and upstream"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: gh setup: new topic missing resolution or upstream"
+fi
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+expect_ok "gh setup: goto copies the parent's gh resolution" goto fresh
+if [ "$(git -C "$T_ROOT/gh-topic/tako-fresh" config --get remote.upstream.gh-resolved)" = base ]; then
+    PASS=$((PASS + 1))
+    echo "ok: gh setup: goto topic carries the resolution"
+else
+    FAIL=$((FAIL + 1))
+    echo "FAIL: gh setup: goto topic missing the resolution"
+fi
+# a parent without a resolution passes nothing on: gh's own setup is
+# the parent's business, not the topic's
+git -C "$T_PARENT" config --unset remote.upstream.gh-resolved
+git -C "$T_PARENT" remote remove upstream
+rm -rf "$T_ROOT" && mkdir -p "$T_ROOT"
+expect_ok "gh setup: parent without resolution still clones" new plain-topic
+if git -C "$T_ROOT/gh-topic/tako-plain-topic" config --get remote.upstream.gh-resolved > /dev/null 2>&1; then
+    FAIL=$((FAIL + 1))
+    echo "FAIL: gh setup: topic invented a resolution"
+else
+    PASS=$((PASS + 1))
+    echo "ok: gh setup: no resolution invented"
+fi
+
 # --- goto: PR-number argument ---
 # 237 is a fork PR; its branch IS pushed to the parent's origin (fork).
 # Before the fix this died with "no PR for branch"; now it must succeed.

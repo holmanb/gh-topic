@@ -10,7 +10,12 @@ T_ROOT=${GH_TOPIC_TEST_ROOT:-/tmp/gh-topic-tests/t-root}
 T_PARENT=${GH_TOPIC_TEST_PARENT:-/tmp/gh-topic-tests/t-parent}
 T_FIXTURES=${GH_TOPIC_TEST_FIXTURES:-/tmp/gh-topic-tests/fixtures}
 
-# parent clone whose origin points at the fork (the user's topology)
+# parent clone whose origin points at the fork (the user's topology).
+# main is seeded from the fixture's own commit so the parent's HEAD is
+# always on origin: a fresh commit could land in another second and
+# differ from fork.git's main, making every new-topic's branch tip
+# unreachable from any remote — unmerged_changes would then report
+# the init commit as work, and rm/gc tests would flake on timing
 mk_parent() {
     rm -rf "$T_PARENT" "$T_ROOT"
     mkdir -p "$T_PARENT" "$T_ROOT"
@@ -18,8 +23,8 @@ mk_parent() {
     git -C "$T_PARENT" config user.email t@t
     git -C "$T_PARENT" config user.name t
     git -C "$T_PARENT" remote add origin "$T_FIXTURES/fork.git"
-    touch "$T_PARENT/f" && git -C "$T_PARENT" add f
-    git -C "$T_PARENT" commit -qm init
+    git -C "$T_PARENT" fetch -q origin main
+    git -C "$T_PARENT" reset -q --hard FETCH_HEAD
 }
 
 env_exports() {

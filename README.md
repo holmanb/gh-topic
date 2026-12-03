@@ -132,3 +132,9 @@ repo, so the topic is cloned from the parent and the head fetched from
 the base repo; no fork remote is needed. The pull ref is not a branch, so the
 topic has no upstream: `gc` and `rm` treat its commits as unmerged and
 keep it unless `--force` is given.
+
+gh's default-repository choice (`gh repo set-default`) is stored in git
+config, which a clone does not carry. Topics copy the parent's choice, so
+`gh` commands work inside a topic wherever they work in the parent; a
+parent without a choice passes nothing on — run `gh repo set-default`
+there once.

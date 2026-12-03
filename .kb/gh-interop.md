@@ -31,7 +31,11 @@ A merged base-repo PR has its head branch deleted on origin — GitHub's post-me
 
 ## §7 - A cross-fork head is fetched from the base repo
 
-GitHub serves every PR head as `refs/pull/<N>/head` on the base repo, which is not necessarily the parent's origin — in a fork workflow origin is the user's fork, which serves no pull refs. The base repo is resolved through `gh` (`baseRepository`, its URL per gh's protocol config) and the head fetched from there, so no fork remote is needed. `head_source` decides where the head lives — origin's same-named branch is the head only when its sha matches the base's pull ref, a coincidence is not the head — and dies before any clone when the pull ref is missing. The pull ref is not a branch, so the topic has no upstream and `unmerged_changes` compares against all remotes; a squash-merged cross-fork PR is therefore kept as unmerged, and `--force` collects it.
+GitHub serves every PR head as `refs/pull/<N>/head` on the base repo, which is not necessarily the parent's origin — in a fork workflow origin is the user's fork, which serves no pull refs. The base repo is resolved through `gh` (the PR's `url` names it; its clone URL per gh's protocol config) and the head fetched from there, so no fork remote is needed. `head_source` decides where the head lives — origin's same-named branch is the head only when its sha matches the base's pull ref, a coincidence is not the head — and dies before any clone when the pull ref is missing. The pull ref is not a branch, so the topic has no upstream and `unmerged_changes` compares against all remotes; a squash-merged cross-fork PR is therefore kept as unmerged, and `--force` collects it.
+
+## §8 - A topic inherits gh's default-repo resolution
+
+gh stores its base-repo choice in git config (`remote.<name>.gh-resolved`), which a clone does not carry; without it gh inside a topic with two remotes refuses to pick a base repo. `clone_topic` copies the parent's resolutions verbatim, so a topic works wherever the parent works. A parent without a resolution passes nothing on — gh's interactive setup is the parent's business, and the script never invents a choice.
 
 
 # Concepts

@@ -237,6 +237,19 @@ copy_remotes() {
     done < <(git -C "$src" remote)
 }
 
+# dir ← parent's gh default-repo resolutions. gh stores its choice in
+# git config (remote.<name>.gh-resolved), which a clone does not carry;
+# without it gh inside a topic with two remotes refuses to pick a base
+# repo and demands `gh repo set-default`. The remote names match
+# because copy_remotes copies them all
+copy_gh_resolved() {
+    local dir=$1 src=$2 key value
+    while read -r key value; do
+        git -C "$dir" config --add "$key" "$value" ||
+            return 1
+    done < <(git -C "$src" config --get-regexp '^remote\..*\.gh-resolved$')
+}
+
 # branch → fresh topic dir, printed
 clone_topic() {
     local branch=$1 dir src origin_url
@@ -259,6 +272,11 @@ clone_topic() {
         {
             rm -rf "$dir"
             die "cannot copy remotes"
+        }
+    copy_gh_resolved "$dir" "$src" ||
+        {
+            rm -rf "$dir"
+            die "cannot copy gh resolutions"
         }
     # gh resolves the repo from remotes
     git -C "$dir" remote set-url origin "$origin_url" ||
